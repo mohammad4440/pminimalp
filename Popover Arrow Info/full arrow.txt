@@ -1,0 +1,443 @@
+Here is the complete single-file PopoverWithArrow.tsx implementation that merges the previous parts into one component.
+This version follows the important idea:
+Do not calculate from paper.getBoundingClientRect() immediately.
+Wait until Popover layout is completed.
+Use Popover's final DOM geometry.
+Update using requestAnimationFrame.
+Keep arrow synchronized on:
+first open
+resize
+scroll
+content size changes
+# PopoverWithArrow.tsx
+
+```tsx
+"use client";
+
+import * as React from "react";
+import Popover, {
+  PopoverProps,
+} from "@mui/material/Popover";
+import { styled } from "@mui/material/styles";
+
+const ARROW_SIZE = 14;
+const ARROW_HALF = ARROW_SIZE / 2;
+
+type Placement =
+  | "top"
+  | "bottom"
+  | "left"
+  | "right";
+
+const ArrowRoot = styled("span")({
+  width: ARROW_SIZE,
+  height: ARROW_SIZE,
+
+  position: "absolute",
+
+  backgroundColor: "red",
+
+  clipPath:
+    "polygon(0% 0%, 100% 100%, 0% 100%)",
+
+  borderBottomLeftRadius: 3.5,
+
+  zIndex: 1,
+
+  pointerEvents: "none",
+});
+
+interface PopoverArrowProps {
+  paperRef: React.RefObject<HTMLDivElement | null>;
+
+  anchorEl: PopoverProps["anchorEl"];
+
+  placement: Placement;
+
+  open: boolean;
+}
+
+function PopoverArrow({
+  paperRef,
+  anchorEl,
+  placement,
+  open,
+}: PopoverArrowProps) {
+
+  const arrowRef =
+    React.useRef<HTMLSpanElement>(null);
+
+  const updateArrow = React.useCallback(() => {
+
+    const arrow = arrowRef.current;
+    const paper = paperRef.current;
+
+    if (!arrow || !paper || !anchorEl) {
+      return;
+    }
+
+    const anchor =
+      typeof anchorEl === "function"
+        ? anchorEl()
+        : anchorEl;
+
+    if (!anchor) {
+      return;
+    }
+
+    const anchorRect =
+      anchor.getBoundingClientRect();
+
+    const paperRect =
+      paper.getBoundingClientRect();
+
+    const centerX =
+      anchorRect.left +
+      anchorRect.width / 2 -
+      paperRect.left -
+      ARROW_HALF;
+
+    const centerY =
+      anchorRect.top +
+      anchorRect.height / 2 -
+      paperRect.top -
+      ARROW_HALF;
+
+    arrow.style.left = "";
+    arrow.style.right = "";
+    arrow.style.top = "";
+    arrow.style.bottom = "";
+
+    switch (placement) {
+
+      case "top":
+
+        arrow.style.top = "0px";
+
+        arrow.style.left =
+          `${centerX}px`;
+
+        arrow.style.rotate =
+          "135deg";
+
+        arrow.style.translate =
+          "0 -48%";
+
+        break;
+
+      case "bottom":
+
+        arrow.style.bottom =
+          "0px";
+
+        arrow.style.left =
+          `${centerX}px`;
+
+        arrow.style.rotate =
+          "-45deg";
+
+        arrow.style.translate =
+          "0 48%";
+
+        break;
+
+      case "left":
+
+        arrow.style.left =
+          "0px";
+
+        arrow.style.top =
+          `${centerY}px`;
+
+        arrow.style.rotate =
+          "45deg";
+
+        arrow.style.translate =
+          "-48% 0";
+
+        break;
+
+      case "right":
+
+        arrow.style.right =
+          "0px";
+
+        arrow.style.top =
+          `${centerY}px`;
+
+        arrow.style.rotate =
+          "225deg";
+
+        arrow.style.translate =
+          "48% 0";
+
+        break;
+    }
+
+  }, [
+    anchorEl,
+    paperRef,
+    placement,
+  ]);
+
+  React.useLayoutEffect(() => {
+
+    if (!open) {
+      return;
+    }
+
+    let frame = 0;
+
+    const scheduleUpdate = () => {
+
+      cancelAnimationFrame(frame);
+
+      frame =
+        requestAnimationFrame(() => {
+
+          /*
+            Important:
+
+            Popover needs one extra frame
+            because MUI calculates paper
+            position after opening.
+          */
+
+          requestAnimationFrame(() => {
+
+            updateArrow();
+
+          });
+
+        });
+    };
+
+    scheduleUpdate();
+
+    window.addEventListener(
+      "resize",
+      scheduleUpdate,
+    );
+
+    window.addEventListener(
+      "scroll",
+      scheduleUpdate,
+      true,
+    );
+
+    const resizeObserver =
+      new ResizeObserver(
+        scheduleUpdate,
+      );
+
+    if (paperRef.current) {
+
+      resizeObserver.observe(
+        paperRef.current,
+      );
+    }
+
+    const anchor =
+      typeof anchorEl === "function"
+        ? anchorEl()
+        : anchorEl;
+
+    if (anchor instanceof Element) {
+
+      resizeObserver.observe(anchor);
+
+    }
+
+    return () => {
+
+      cancelAnimationFrame(frame);
+
+      resizeObserver.disconnect();
+
+      window.removeEventListener(
+        "resize",
+        scheduleUpdate,
+      );
+
+      window.removeEventListener(
+        "scroll",
+        scheduleUpdate,
+        true,
+      );
+
+    };
+
+  }, [
+    open,
+    updateArrow,
+    anchorEl,
+    paperRef,
+  ]);
+
+  return (
+    <ArrowRoot
+      ref={arrowRef}
+    />
+  );
+
+}
+
+interface PopoverWithArrowProps
+  extends PopoverProps {
+
+  arrowPlacement?:
+    | "top"
+    | "bottom"
+    | "left"
+    | "right";
+
+}
+
+export default function PopoverWithArrow(
+  props: PopoverWithArrowProps,
+) {
+
+  const {
+    arrowPlacement = "top",
+    children,
+    ...other
+  } = props;
+
+  const paperRef =
+    React.useRef<HTMLDivElement>(null);
+
+  return (
+
+    <Popover
+
+      {...other}
+
+      slotProps={{
+
+        ...other.slotProps,
+
+        paper: {
+
+          ...other.slotProps?.paper,
+
+          ref: paperRef,
+
+        },
+
+      }}
+
+      TransitionProps={{
+
+        ...other.TransitionProps,
+
+        onEntering: (...args) => {
+
+          other.TransitionProps
+            ?.onEntering
+            ?.apply(
+              null,
+              args,
+            );
+
+          requestAnimationFrame(() => {
+
+            paperRef.current
+              ?.getBoundingClientRect();
+
+          });
+
+        },
+
+      }}
+
+    >
+
+      <PopoverArrow
+
+        open={
+          Boolean(props.open)
+        }
+
+        anchorEl={
+          props.anchorEl
+        }
+
+        paperRef={
+          paperRef
+        }
+
+        placement={
+          arrowPlacement
+        }
+
+      />
+
+      {children}
+
+    </Popover>
+
+  );
+
+}
+
+## Usage
+
+```tsx
+<PopoverWithArrow
+  open={open}
+  anchorEl={anchorEl}
+  onClose={onClose}
+
+  anchorOrigin={{
+    horizontal: "right",
+    vertical: "bottom",
+  }}
+
+  transformOrigin={{
+    horizontal: "center",
+    vertical: "top",
+  }}
+
+  arrowPlacement="top"
+>
+
+  <Box
+    sx={{
+      p: 3,
+      width: 300,
+    }}
+  >
+    Content
+  </Box>
+
+</PopoverWithArrow>
+
+---
+
+## Important difference from your previous version
+
+Your old code:
+
+```ts
+const paper =
+paperRef.current.getBoundingClientRect()
+on first click was reading:
+Paper BEFORE Popover final positioning
+That caused:
+paper.left = 256.5 ❌
+then after resize:
+paper.left = 218 ✔
+because MUI recalculated.
+This version delays the calculation:
+click
+ ↓
+Popover mount
+ ↓
+MUI calculates position
+ ↓
+requestAnimationFrame
+ ↓
+arrow calculation
+which matches the reason Minimal UI arrow stays attached to the button.
+
+Next improvement would be replacing the manual top/bottom/left/right calculation with the same Popper modifier arrow engine that MUI Tooltip uses (@popperjs/core arrow modifier). That is the closest possible implementation to MUI X internals.
